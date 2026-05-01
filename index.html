@@ -1,0 +1,905 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0d0d14">
+<title>Robot BLE Controller</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Share+Tech+Mono&display=swap');
+
+  :root {
+    --bg:       #0d0d14;
+    --surface:  #16161f;
+    --shell:    #1c1c28;
+    --rim:      #252535;
+    --text:     #c8c8e0;
+    --dim:      #55556a;
+    --blue:     #4fa3e0;
+    --red:      #e05454;
+    --green:    #4ecb80;
+    --yellow:   #e0c04f;
+    --pink:     #d45fa0;
+    --cross:    #8ab4e0;
+    --accent:   #4fa3e0;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; touch-action: none; user-select: none; }
+
+  html, body {
+    width: 100%; height: 100%;
+    background: var(--bg);
+    overflow: hidden;
+    font-family: 'Share Tech Mono', monospace;
+  }
+
+  /* Force landscape */
+  @media (orientation: portrait) {
+    body::before {
+      content: '';
+      position: fixed; inset: 0; z-index: 9999;
+      background: var(--bg);
+      display: flex;
+    }
+    #rotate-msg {
+      display: flex !important;
+    }
+  }
+
+  #rotate-msg {
+    display: none;
+    position: fixed; inset: 0; z-index: 9999;
+    background: var(--bg);
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 20px;
+    color: var(--text);
+    font-family: 'Orbitron', monospace;
+  }
+  #rotate-msg svg { width: 60px; height: 60px; fill: var(--accent); animation: spin 2s linear infinite; }
+  @keyframes spin { from{transform:rotate(0deg)} to{transform:rotate(360deg)} }
+  #rotate-msg p { font-size: 14px; letter-spacing: 2px; color: var(--dim); }
+
+  /* ROOT LAYOUT */
+  #app {
+    width: 100vw; height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+  }
+
+  /* ======= CONTROLLER SHELL ======= */
+  #controller {
+    position: relative;
+    width: min(96vw, 740px);
+    height: min(56vw, 430px);
+    background: var(--shell);
+    border-radius: 50% 50% 40% 40% / 30% 30% 70% 70%;
+    border: 1.5px solid var(--rim);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 min(3vw, 24px);
+  }
+
+  /* Grip extensions */
+  #controller::before,
+  #controller::after {
+    content: '';
+    position: absolute;
+    bottom: -18%;
+    width: 28%;
+    height: 52%;
+    background: var(--shell);
+    border: 1.5px solid var(--rim);
+    border-top: none;
+  }
+  #controller::before { left: 8%; border-radius: 0 0 40% 50%; }
+  #controller::after  { right: 8%; border-radius: 0 0 50% 40%; }
+
+  /* ======= LEFT SIDE ======= */
+  #left-side {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: min(2vw, 14px);
+    z-index: 2;
+    position: relative;
+  }
+
+  /* D-PAD */
+  #dpad {
+    position: relative;
+    width: min(18vw, 130px);
+    height: min(18vw, 130px);
+  }
+
+  .dpad-btn {
+    position: absolute;
+    background: #111120;
+    border: 1px solid #2a2a40;
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer;
+    transition: background 0.06s;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .dpad-btn svg { width: 40%; height: 40%; fill: var(--cross); pointer-events: none; }
+  .dpad-btn.active { background: #1e2a40; border-color: var(--cross); }
+
+  #dp-up    { top:0; left:33.3%; width:33.4%; height:33.4%; border-radius: 6px 6px 0 0; }
+  #dp-down  { bottom:0; left:33.3%; width:33.4%; height:33.4%; border-radius: 0 0 6px 6px; }
+  #dp-left  { top:33.3%; left:0; width:33.4%; height:33.4%; border-radius: 6px 0 0 6px; }
+  #dp-right { top:33.3%; right:0; width:33.4%; height:33.4%; border-radius: 0 6px 6px 0; }
+  .dpad-center {
+    position: absolute; top:33.3%; left:33.3%; width:33.4%; height:33.4%;
+    background: #111120; border: 1px solid #2a2a40; pointer-events: none;
+  }
+
+  /* Left stick */
+  #left-stick-area {
+    position: relative;
+    width: min(13vw, 92px);
+    height: min(13vw, 92px);
+  }
+  .stick-base {
+    width: 100%; height: 100%;
+    border-radius: 50%;
+    background: #0a0a14;
+    border: 2px solid #2a2a40;
+    position: relative;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .stick-knob {
+    width: 55%; height: 55%;
+    border-radius: 50%;
+    background: #222235;
+    border: 1.5px solid #3a3a55;
+    position: absolute;
+    cursor: grab;
+    transition: transform 0.05s;
+  }
+  .stick-knob::after {
+    content: '';
+    width: 35%; height: 35%;
+    border-radius: 50%;
+    background: #2e2e48;
+    position: absolute;
+    top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+  }
+
+  /* ======= CENTER PANEL ======= */
+  #center-panel {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: min(1.5vw, 10px);
+    z-index: 2;
+    flex: 1;
+    max-width: min(24vw, 180px);
+  }
+
+  #touchpad {
+    width: 90%;
+    height: min(5.5vw, 42px);
+    background: #111120;
+    border-radius: 8px;
+    border: 1px solid #2a2a40;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+  #touchpad::after {
+    content: 'ROBOT BLE';
+    font-family: 'Orbitron', monospace;
+    font-size: min(1.4vw, 10px);
+    font-weight: 700;
+    letter-spacing: 2px;
+    color: var(--dim);
+  }
+
+  #status-row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  .small-btn {
+    width: min(4.5vw, 32px);
+    height: min(4.5vw, 32px);
+    border-radius: 50%;
+    background: #111120;
+    border: 1px solid #2a2a40;
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer;
+    font-size: min(1.4vw, 10px);
+    color: var(--dim);
+    font-family: 'Orbitron', monospace;
+  }
+  .small-btn.active { background: #1e2a40; border-color: var(--accent); color: var(--accent); }
+
+  #ps-btn {
+    width: min(6.5vw, 46px);
+    height: min(6.5vw, 46px);
+    border-radius: 50%;
+    background: #111120;
+    border: 2px solid #2a2a40;
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer;
+    font-family: 'Orbitron', monospace;
+    font-size: min(1.6vw, 11px);
+    font-weight: 900;
+    color: var(--accent);
+    letter-spacing: 0;
+  }
+
+  #info-bar {
+    width: 90%;
+    background: #0a0a14;
+    border-radius: 6px;
+    border: 1px solid #1e1e30;
+    padding: 4px 8px;
+    font-size: min(1.3vw, 9px);
+    color: var(--dim);
+    text-align: center;
+    letter-spacing: 1px;
+  }
+  #info-bar span { color: var(--accent); }
+
+  /* ======= RIGHT SIDE ======= */
+  #right-side {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: min(2vw, 14px);
+    z-index: 2;
+  }
+
+  /* Face buttons */
+  #face-buttons {
+    position: relative;
+    width: min(18vw, 130px);
+    height: min(18vw, 130px);
+  }
+  .face-btn {
+    position: absolute;
+    width: 31%; height: 31%;
+    border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer;
+    border: 1.5px solid;
+    font-family: 'Orbitron', monospace;
+    font-weight: 700;
+    font-size: min(1.8vw, 13px);
+    transition: filter 0.06s;
+  }
+  .face-btn.active { filter: brightness(1.5); }
+  #btn-tri { top:2%; left:34.5%; background:#1a2a24; border-color:#4ecb80; color:#4ecb80; }
+  #btn-cir { top:34.5%; right:2%; background:#2a1a20; border-color:#e05454; color:#e05454; }
+  #btn-cro { bottom:2%; left:34.5%; background:#1a2030; border-color:#8ab4e0; color:#8ab4e0; }
+  #btn-sq  { top:34.5%; left:2%; background:#271a30; border-color:#d45fa0; color:#d45fa0; }
+
+  /* Right stick */
+  #right-stick-area {
+    position: relative;
+    width: min(13vw, 92px);
+    height: min(13vw, 92px);
+  }
+
+  /* ======= SHOULDER BUTTONS ======= */
+  #shoulders {
+    position: absolute;
+    top: -1px;
+    left: 0; right: 0;
+    display: flex;
+    justify-content: space-between;
+    padding: 0 min(6vw, 44px);
+  }
+
+  .shoulder-group {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    align-items: center;
+  }
+
+  .trigger {
+    width: min(12vw, 86px);
+    height: min(3.5vw, 26px);
+    border-radius: 6px 6px 0 0;
+    background: #111120;
+    border: 1px solid #2a2a40;
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer;
+    font-size: min(1.4vw, 10px);
+    color: var(--dim);
+    font-family: 'Orbitron', monospace;
+    letter-spacing: 1px;
+    transition: background 0.06s;
+  }
+  .bumper {
+    width: min(10vw, 72px);
+    height: min(2.5vw, 18px);
+    border-radius: 4px;
+    background: #1a1a28;
+    border: 1px solid #2a2a40;
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer;
+    font-size: min(1.2vw, 9px);
+    color: var(--dim);
+    font-family: 'Orbitron', monospace;
+    transition: background 0.06s;
+  }
+  .trigger.active, .bumper.active { background: #1e2a40; border-color: var(--accent); color: var(--text); }
+
+  /* ======= SPEED BAR ======= */
+  #speed-bar {
+    position: absolute;
+    bottom: 4%;
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(28vw, 200px);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    z-index: 10;
+  }
+  #speed-bar label {
+    font-size: min(1.2vw, 9px);
+    color: var(--dim);
+    letter-spacing: 2px;
+  }
+  #speed-bar input[type=range] {
+    width: 100%;
+    accent-color: var(--accent);
+    height: 4px;
+  }
+  #speed-label {
+    font-size: min(1.4vw, 10px);
+    color: var(--accent);
+  }
+
+  /* ======= CONNECT OVERLAY ======= */
+  #connect-overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(13,13,20,0.92);
+    border-radius: inherit;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    z-index: 50;
+    border-radius: 50% 50% 40% 40% / 30% 30% 70% 70%;
+  }
+  #connect-overlay h2 {
+    font-family: 'Orbitron', monospace;
+    font-size: min(2.5vw, 18px);
+    font-weight: 900;
+    color: var(--text);
+    letter-spacing: 3px;
+  }
+  #connect-overlay p {
+    font-size: min(1.6vw, 11px);
+    color: var(--dim);
+    letter-spacing: 1px;
+    text-align: center;
+  }
+  #btn-connect {
+    padding: min(1.5vw, 10px) min(4vw, 28px);
+    background: var(--accent);
+    color: #fff;
+    border: none;
+    border-radius: 6px;
+    font-family: 'Orbitron', monospace;
+    font-size: min(1.6vw, 11px);
+    font-weight: 700;
+    letter-spacing: 2px;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  #btn-connect:active { filter: brightness(0.8); }
+  #ble-status {
+    font-size: min(1.4vw, 10px);
+    color: var(--dim);
+    letter-spacing: 1px;
+  }
+  .pulse { animation: blink 1.2s ease-in-out infinite; }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:.3} }
+
+  /* LED indicator */
+  #led {
+    position: absolute;
+    bottom: 12%;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 6px;
+  }
+  .led-dot {
+    width: min(1.2vw, 8px);
+    height: min(1.2vw, 8px);
+    border-radius: 50%;
+    background: var(--blue);
+    opacity: 0.2;
+  }
+  .led-dot.on { opacity: 1; }
+  @keyframes led-blink { 0%,100%{opacity:0.2} 50%{opacity:1} }
+  .led-dot.blink { animation: led-blink 0.6s ease-in-out infinite; }
+
+  /* Servo display */
+  #servo-arc {
+    position: absolute;
+    right: 2%;
+    top: 50%;
+    transform: translateY(-50%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+  }
+  #servo-arc label {
+    font-size: min(1.1vw, 8px);
+    color: var(--dim);
+    letter-spacing: 1px;
+  }
+  #servo-val {
+    font-size: min(1.5vw, 11px);
+    color: var(--green);
+    font-family: 'Orbitron', monospace;
+  }
+
+  /* Right stick controls servo visually */
+</style>
+</head>
+<body>
+
+<div id="rotate-msg">
+  <svg viewBox="0 0 24 24"><path d="M16.48 2.52c3.27 1.55 5.61 4.72 5.97 8.48H24C23.51 5.2 20.24 1.04 15.8.15L16.48 2.52zm-8.96-.04L8.2.15C3.76 1.04.49 5.2 0 10.82h1.55c.36-3.76 2.7-6.93 5.97-8.34zM12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67V7z"/></svg>
+  <p>PUTAR HP KE LANDSCAPE</p>
+</div>
+
+<div id="app">
+<div id="controller">
+
+  <!-- SHOULDER BUTTONS -->
+  <div id="shoulders">
+    <div class="shoulder-group">
+      <div class="trigger" id="trig-L2"
+        ontouchstart="trigL2(true)" ontouchend="trigL2(false)"
+        onmousedown="trigL2(true)" onmouseup="trigL2(false)">L2</div>
+      <div class="bumper" id="bump-L1"
+        ontouchstart="send('L');setBtnActive('bump-L1',true)" ontouchend="send('S');setBtnActive('bump-L1',false)"
+        onmousedown="send('L');setBtnActive('bump-L1',true)" onmouseup="send('S');setBtnActive('bump-L1',false)">L1</div>
+    </div>
+    <div class="shoulder-group">
+      <div class="trigger" id="trig-R2"
+        ontouchstart="trigR2(true)" ontouchend="trigR2(false)"
+        onmousedown="trigR2(true)" onmouseup="trigR2(false)">R2</div>
+      <div class="bumper" id="bump-R1"
+        ontouchstart="send('R');setBtnActive('bump-R1',true)" ontouchend="send('S');setBtnActive('bump-R1',false)"
+        onmousedown="send('R');setBtnActive('bump-R1',true)" onmouseup="send('S');setBtnActive('bump-R1',false)">R1</div>
+    </div>
+  </div>
+
+  <!-- LED BAR -->
+  <div id="led">
+    <div class="led-dot" id="led1"></div>
+    <div class="led-dot" id="led2"></div>
+    <div class="led-dot" id="led3"></div>
+    <div class="led-dot" id="led4"></div>
+  </div>
+
+  <!-- LEFT -->
+  <div id="left-side">
+    <div id="dpad">
+      <div class="dpad-btn" id="dp-up"
+        ontouchstart="hold('F','dp-up')" ontouchend="release('dp-up')"
+        onmousedown="hold('F','dp-up')" onmouseup="release('dp-up')" onmouseleave="release('dp-up')">
+        <svg viewBox="0 0 24 24"><path d="M12 4l-8 8h5v8h6v-8h5z"/></svg>
+      </div>
+      <div class="dpad-btn" id="dp-down"
+        ontouchstart="hold('B','dp-down')" ontouchend="release('dp-down')"
+        onmousedown="hold('B','dp-down')" onmouseup="release('dp-down')" onmouseleave="release('dp-down')">
+        <svg viewBox="0 0 24 24"><path d="M12 20l8-8h-5V4H9v8H4z"/></svg>
+      </div>
+      <div class="dpad-btn" id="dp-left"
+        ontouchstart="hold('L','dp-left')" ontouchend="release('dp-left')"
+        onmousedown="hold('L','dp-left')" onmouseup="release('dp-left')" onmouseleave="release('dp-left')">
+        <svg viewBox="0 0 24 24"><path d="M4 12l8 8V4z"/></svg>
+      </div>
+      <div class="dpad-btn" id="dp-right"
+        ontouchstart="hold('R','dp-right')" ontouchend="release('dp-right')"
+        onmousedown="hold('R','dp-right')" onmouseup="release('dp-right')" onmouseleave="release('dp-right')">
+        <svg viewBox="0 0 24 24"><path d="M20 12l-8-8v16z"/></svg>
+      </div>
+      <div class="dpad-center"></div>
+    </div>
+
+    <div id="left-stick-area">
+      <div class="stick-base">
+        <div class="stick-knob" id="lstick"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- CENTER -->
+  <div id="center-panel">
+    <div id="touchpad" onclick="toggleConnect()"></div>
+    <div id="status-row">
+      <div class="small-btn" id="btn-share">SHR</div>
+      <div id="ps-btn" onclick="toggleConnect()">PS</div>
+      <div class="small-btn" id="btn-opt">OPT</div>
+    </div>
+    <div id="info-bar">
+      DIST: <span id="dist-val">--</span> cm &nbsp;|&nbsp;
+      SPD: <span id="spd-display">180</span> &nbsp;|&nbsp;
+      SRV: <span id="srv-display">90</span>&deg;
+    </div>
+    <div id="ble-status" class="pulse">BLUETOOTH OFF</div>
+  </div>
+
+  <!-- RIGHT -->
+  <div id="right-side">
+    <div id="face-buttons">
+      <div class="face-btn" id="btn-tri"
+        ontouchstart="hold('F','btn-tri')" ontouchend="release('btn-tri')"
+        onmousedown="hold('F','btn-tri')" onmouseup="release('btn-tri')" onmouseleave="release('btn-tri')">&#9651;</div>
+      <div class="face-btn" id="btn-cir"
+        ontouchstart="setBtnActive('btn-cir',true);send('S')" ontouchend="setBtnActive('btn-cir',false)"
+        onmousedown="setBtnActive('btn-cir',true);send('S')" onmouseup="setBtnActive('btn-cir',false)">&#9675;</div>
+      <div class="face-btn" id="btn-cro"
+        ontouchstart="hold('B','btn-cro')" ontouchend="release('btn-cro')"
+        onmousedown="hold('B','btn-cro')" onmouseup="release('btn-cro')" onmouseleave="release('btn-cro')">&#10005;</div>
+      <div class="face-btn" id="btn-sq"
+        ontouchstart="hold('L','btn-sq')" ontouchend="release('btn-sq')"
+        onmousedown="hold('L','btn-sq')" onmouseup="release('btn-sq')" onmouseleave="release('btn-sq')">&#9634;</div>
+    </div>
+
+    <div id="right-stick-area">
+      <div class="stick-base">
+        <div class="stick-knob" id="rstick"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SPEED SLIDER -->
+  <div id="speed-bar">
+    <label>SPEED</label>
+    <input type="range" min="80" max="255" value="180" step="1" id="speed-slider" oninput="updateSpeed(this.value)">
+    <div id="speed-label">180</div>
+  </div>
+
+  <!-- CONNECT OVERLAY -->
+  <div id="connect-overlay">
+    <h2>ROBOT BLE</h2>
+    <p>Tekan tombol di bawah untuk<br>menghubungkan ke RobotMobil-BLE</p>
+    <button id="btn-connect" onclick="connectBLE()">CONNECT BLUETOOTH</button>
+    <div id="ble-status2" class="pulse" style="font-size:min(1.4vw,10px);color:#55556a;letter-spacing:1px">MENUNGGU KONEKSI</div>
+  </div>
+
+</div>
+</div>
+
+<script>
+const SERVICE_UUID = '12345678-1234-1234-1234-123456789abc';
+const CHAR_RX_UUID = '12345678-1234-1234-1234-123456789abd';
+const CHAR_TX_UUID = '12345678-1234-1234-1234-123456789abe';
+
+let bleDevice = null;
+let charRX = null;
+let holdTimer = null;
+let currentSpeed = 180;
+let servoAngle = 90;
+let connected = false;
+
+function send(cmd) {
+  if (!charRX || !connected) return;
+  const encoder = new TextEncoder();
+  charRX.writeValue(encoder.encode(cmd)).catch(() => {});
+}
+
+function hold(cmd, btnId) {
+  setBtnActive(btnId, true);
+  send(cmd);
+  clearInterval(holdTimer);
+  holdTimer = setInterval(() => send(cmd), 120);
+}
+
+function release(btnId) {
+  clearInterval(holdTimer);
+  holdTimer = null;
+  setBtnActive(btnId, false);
+  send('S');
+}
+
+function setBtnActive(id, on) {
+  const el = document.getElementById(id);
+  if (el) el.classList.toggle('active', on);
+}
+
+function trigL2(on) {
+  setBtnActive('trig-L2', on);
+  if (on) {
+    send('X');
+    holdTimer = setInterval(() => send('X'), 120);
+  } else {
+    clearInterval(holdTimer);
+    send('S');
+  }
+}
+
+function trigR2(on) {
+  setBtnActive('trig-R2', on);
+  if (on) {
+    send('Z');
+    holdTimer = setInterval(() => send('Z'), 120);
+  } else {
+    clearInterval(holdTimer);
+    send('S');
+  }
+}
+
+function updateSpeed(val) {
+  currentSpeed = parseInt(val);
+  document.getElementById('speed-label').textContent = val;
+  document.getElementById('spd-display').textContent = val;
+  send('V' + String(val).padStart(3, '0'));
+}
+
+function setStatus(msg, blink) {
+  ['ble-status','ble-status2'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) { el.textContent = msg; el.classList.toggle('pulse', blink); }
+  });
+}
+
+function setLED(state) {
+  const dots = document.querySelectorAll('.led-dot');
+  dots.forEach((d, i) => {
+    d.classList.remove('on','blink');
+    if (state === 'on') d.classList.add('on');
+    else if (state === 'blink') { if (i === 0) d.classList.add('blink'); }
+  });
+}
+
+async function connectBLE() {
+  if (!navigator.bluetooth) {
+    setStatus('WEB BLUETOOTH TIDAK DIDUKUNG', false);
+    alert('Gunakan Chrome di Android.\nSafari & Firefox tidak mendukung Web Bluetooth.');
+    return;
+  }
+
+  setStatus('MENCARI PERANGKAT...', true);
+  setLED('blink');
+
+  try {
+    bleDevice = await navigator.bluetooth.requestDevice({
+      filters: [{ name: 'RobotMobil-BLE' }],
+      optionalServices: [SERVICE_UUID]
+    });
+
+    setStatus('MENGHUBUNGKAN...', true);
+    bleDevice.addEventListener('gattserverdisconnected', onDisconnect);
+
+    const server  = await bleDevice.gatt.connect();
+    const service = await server.getPrimaryService(SERVICE_UUID);
+    charRX        = await service.getCharacteristic(CHAR_RX_UUID);
+
+    const charTX  = await service.getCharacteristic(CHAR_TX_UUID);
+    await charTX.startNotifications();
+    charTX.addEventListener('characteristicvaluechanged', onNotify);
+
+    connected = true;
+    document.getElementById('connect-overlay').style.display = 'none';
+    setStatus('TERHUBUNG: ' + bleDevice.name, false);
+    setLED('on');
+
+  } catch (err) {
+    setStatus('GAGAL: ' + err.message, false);
+    setLED('');
+    bleDevice = null;
+  }
+}
+
+function onDisconnect() {
+  connected = false;
+  charRX = null;
+  document.getElementById('connect-overlay').style.display = 'flex';
+  setStatus('TERPUTUS — TEKAN PS UNTUK RECONNECT', true);
+  setLED('');
+}
+
+function onNotify(event) {
+  const val = new TextDecoder().decode(event.target.value);
+  // Format baru: "D:45.2|A:90"
+  const parts = val.split('|');
+  parts.forEach(p => {
+    if (p.startsWith('D:')) {
+      const dist = parseFloat(p.substring(2)).toFixed(1);
+      document.getElementById('dist-val').textContent = dist;
+    } else if (p.startsWith('A:')) {
+      // Sinkronisasi sudut servo dari ESP32
+      const ang = parseInt(p.substring(2));
+      if (!isNaN(ang)) {
+        servoAngle = ang;
+        document.getElementById('srv-display').textContent = ang;
+        updateServoArc(ang);
+      }
+    }
+  });
+}
+
+// Update visual arc servo di info bar
+function updateServoArc(angle) {
+  // 0=kanan, 90=depan, 180=kiri
+  let label = 'DEPAN';
+  if (angle < 75)       label = 'KANAN ' + (90 - angle) + '\u00b0';
+  else if (angle > 105) label = 'KIRI ' + (angle - 90) + '\u00b0';
+  document.getElementById('srv-display').textContent = angle;
+}
+
+function toggleConnect() {
+  const ov = document.getElementById('connect-overlay');
+  if (!connected) {
+    ov.style.display = 'flex';
+  } else {
+    if (bleDevice) bleDevice.gatt.disconnect();
+  }
+}
+
+// ============================================================
+//  RIGHT STICK — kontrol servo kamera/sensor
+//
+//  LOGIKA:
+//  - Posisi awal / tengah joystick = servo 90° (depan)
+//  - Geser kanan  → servo turun ke 0°  (hadap kanan)
+//  - Geser kiri   → servo naik ke 180° (hadap kiri)
+//  - Lepas joystick → servo SNAP BALIK ke 90° (depan)
+//  - Batas keras 0–180, tidak bisa melewatinya
+//
+//  Kenapa snap balik? Supaya sensor selalu depan saat
+//  tidak aktif digerakkan, dan kabel tidak terpuntir.
+// ============================================================
+(function() {
+  const area   = document.getElementById('right-stick-area');
+  const knob   = document.getElementById('rstick');
+  const SERVO_CENTER = 90;
+  const SERVO_MIN    = 0;
+  const SERVO_MAX    = 180;
+
+  let dragging  = false;
+  let originX   = 0;
+  let sendTimer = null;
+  let snapTimer = null;
+
+  // Clamp sudut dalam batas aman
+  function clampServo(angle) {
+    return Math.max(SERVO_MIN, Math.min(SERVO_MAX, Math.round(angle)));
+  }
+
+  // Kirim perintah servo ke ESP32
+  function sendServo(angle) {
+    const safe = clampServo(angle);
+    servoAngle = safe;
+    document.getElementById('srv-display').textContent = safe;
+    send('A' + String(safe).padStart(3, '0'));
+  }
+
+  function startDrag(e) {
+    dragging = true;
+    clearTimeout(snapTimer);
+    clearTimeout(sendTimer);
+    const t = e.touches ? e.touches[0] : e;
+    originX = t.clientX;
+    e.preventDefault();
+  }
+
+  function moveDrag(e) {
+    if (!dragging) return;
+    const t    = e.touches ? e.touches[0] : e;
+    const dx   = t.clientX - originX;
+    const maxR = area.offsetWidth * 0.28;  // radius maksimal geser
+
+    // Clamp posisi knob agar tidak keluar lingkaran
+    const clampedDx = Math.max(-maxR, Math.min(maxR, dx));
+    knob.style.transform = 'translateX(' + clampedDx + 'px)';
+
+    // Mapping geser → sudut:
+    // dx = -maxR → 180° (kiri penuh)
+    // dx =  0    →  90° (depan / tengah)
+    // dx = +maxR →   0° (kanan penuh)
+    const ratio    = clampedDx / maxR;          // -1 … +1
+    const newAngle = SERVO_CENTER - (ratio * 90); // 180 … 0
+
+    // Throttle kirim BLE agar tidak banjir
+    clearTimeout(sendTimer);
+    sendTimer = setTimeout(() => sendServo(newAngle), 40);
+
+    e.preventDefault();
+  }
+
+  function endDrag() {
+    if (!dragging) return;
+    dragging = false;
+
+    // Animasi knob balik ke tengah
+    knob.style.transition = 'transform 0.25s cubic-bezier(.4,0,.2,1)';
+    knob.style.transform  = 'translateX(0)';
+    setTimeout(() => { knob.style.transition = ''; }, 260);
+
+    // Kirim perintah reset servo ke depan setelah animasi
+    snapTimer = setTimeout(() => {
+      sendServo(SERVO_CENTER);
+    }, 80);
+  }
+
+  area.addEventListener('touchstart', startDrag, { passive: false });
+  area.addEventListener('touchmove',  moveDrag,  { passive: false });
+  area.addEventListener('touchend',   endDrag);
+  area.addEventListener('mousedown',  startDrag);
+  document.addEventListener('mousemove', moveDrag);
+  document.addEventListener('mouseup',   endDrag);
+})();
+
+// Left stick — kontrol gerakan robot
+(function() {
+  const area = document.getElementById('left-stick-area');
+  const knob = document.getElementById('lstick');
+  let dragging = false;
+  let ox = 0, oy = 0;
+  let lastCmd = '';
+  let cmdTimer = null;
+
+  function startDrag(e) {
+    dragging = true;
+    const t = e.touches ? e.touches[0] : e;
+    ox = t.clientX; oy = t.clientY;
+    e.preventDefault();
+  }
+  function moveDrag(e) {
+    if (!dragging) return;
+    const t = e.touches ? e.touches[0] : e;
+    const dx = t.clientX - ox;
+    const dy = t.clientY - oy;
+    const maxR = area.offsetWidth * 0.25;
+    const cx = Math.max(-maxR, Math.min(maxR, dx));
+    const cy = Math.max(-maxR, Math.min(maxR, dy));
+    knob.style.transform = 'translate(' + cx + 'px,' + cy + 'px)';
+
+    let cmd = 'S';
+    if (Math.abs(dx) < 12 && Math.abs(dy) < 12) cmd = 'S';
+    else if (Math.abs(dy) > Math.abs(dx)) cmd = dy < 0 ? 'F' : 'B';
+    else cmd = dx < 0 ? 'L' : 'R';
+
+    if (cmd !== lastCmd) {
+      lastCmd = cmd;
+      send(cmd);
+    }
+    e.preventDefault();
+  }
+  function endDrag() {
+    if (!dragging) return;
+    dragging = false;
+    knob.style.transform = '';
+    lastCmd = '';
+    send('S');
+  }
+
+  area.addEventListener('touchstart', startDrag, { passive: false });
+  area.addEventListener('touchmove', moveDrag, { passive: false });
+  area.addEventListener('touchend', endDrag);
+  area.addEventListener('mousedown', startDrag);
+  document.addEventListener('mousemove', moveDrag);
+  document.addEventListener('mouseup', endDrag);
+})();
+</script>
+</body>
+</html>
